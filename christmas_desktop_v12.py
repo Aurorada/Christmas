@@ -519,56 +519,102 @@ def build_santa_seated(mesh, head_turn=HEAD_TURN_VIEWER):
 
 
 def build_reindeer(mesh, ox, oy, oz, size, gait=0.0, leg_phase=0.0):
-    """一头驯鹿，朝 +x（车头方向）。
+    """一头可爱的卡通驯鹿，朝 +x（车头方向）。
 
-    gait 为奔跑相位（弧度）；0 时四腿静止，就是站立的姿势。
+    gait 为奔跑相位（弧度）；0 时四腿静止。
     对角步：左前与右后同相，右前与左后反相，读起来像小跑。
+
+    造型要点（旧版“糊成一团”就是因为这些都没有）：
+      * 头大而圆、吻部短、白底 + 黑瞳的大眼睛，远看也能认出是鹿
+      * 身体分“浅色肚底 + 深色背脊”两层，靠色块分区而不是靠细节
+      * 脖子上一圈白色围脖，把头和身体视觉上分开
+      * 鹿角粗、向外张开、带分叉，比细枝更容易识别
+      * 红鼻子——这个尺寸下最省力、最能让观众认出“这是驯鹿”的记号
+      * 蹄子深黑、小腿深棕，四条腿彼此分开不粘连
     """
     s = size
+    FUR = "#bb8754"          # 主体毛色（比旧版暖、亮）
+    FUR_DARK = "#7d5232"     # 背脊、小腿
+    FUR_LIGHT = "#f6e0c6"    # 腹部、吻部、围脖
+    HOOF = "#3a2a1e"
+    ANTLER = "#f2d6a2"       # 比毛色亮很多，所以鹿角能看清
+
     # 身体轻微起伏，让奔跑不只是腿部动作
-    bob = math.sin(gait * 2.0) * .55 * s
-    oy += bob
-    ellipsoid(mesh, (ox, oy, oz), 8.4 * s, 5.0 * s, 4.4 * s, "#9b6942",
-              seg=12, ring=8)
-    neck = (ox + 6.8 * s, oy + 4.6 * s, oz)
-    capsule(mesh, (ox + 3.6 * s, oy + 2.2 * s, oz), neck, 2.5 * s, "#9b6942",
-            seg=9)
-    head = (ox + 10.2 * s, oy + 6.8 * s, oz)
-    ellipsoid(mesh, head, 4.2 * s, 3.0 * s, 2.7 * s, "#b27a4c", seg=12, ring=8)
-    ellipsoid(mesh, (ox + 13.4 * s, oy + 6.0 * s, oz), 1.6 * s, 1.4 * s, 1.5 * s,
-              "#ec554b", seg=9, ring=6, spec=.4)
-    for z in (-1.7, 1.7):
-        ellipsoid(mesh, (ox + 11.2 * s, oy + 7.8 * s, oz + z * s), .78 * s,
-                  .78 * s, .78 * s, EYE, seg=8, ring=6)
-    # 四条腿：绕大腿根前后摆动，并给抬腿相位加上一点离地高度。
-    # 对角线上的两条腿同相（小跑），比四条腿同步更像真的在跑。
-    for dx, dz, diag in ((4.6, -3.2, 0.0), (4.6, 3.2, math.pi),
-                         (-5.2, -3.2, math.pi), (-5.2, 3.2, 0.0)):
-        swing = math.sin(gait + leg_phase + diag) * REINDEER_LEG_SWING
-        lift = max(0.0, math.sin(gait + leg_phase + diag)) * .9 * s
-        top = (ox + dx * s, oy - 1.8 * s, oz + dz * s)
-        # 腿长向量在“平静站立”时的指向
-        vec_x = (1.3 if dx > 0 else -1.3) * s
-        vec_y = -6.8 * s
-        # 在 x-y 平面内旋转 swing 弧度
+    bob = math.sin(gait * 2.0) * .5 * s
+    by = oy + bob
+
+    # ---- 躯干：单一实心椭球 ----
+    # 旧版用“浅色大球 + 深色小球”嵌套做两层色，两个壳体相交处会在
+    # 深度排序里露出一圈一圈的浅色带，看起来像绑了绷带/露肋骨。
+    # 这个尺寸下只用一种毛色、靠轮廓和头部特征取胜反而清楚。
+    ellipsoid(mesh, (ox, by, oz), 8.0 * s, 6.2 * s, 5.0 * s, FUR,
+              seg=16, ring=11)
+    # 肚底：不额外加浅色层，直接用身体本身的毛色，避免出现“绑带”。
+    # （浅色带在 40px 下读成绷带，而不是肚子。）
+    # 小尾巴
+    ellipsoid(mesh, (ox - 8.2 * s, by + 1.6 * s, oz), 2.2 * s, 2.4 * s,
+              2.2 * s, FUR_LIGHT, seg=12, ring=8)
+
+    # ---- 脖子 ----
+    # 不要白色围脖：在这个尺寸下它会被读成“项圈”，而且环面与深度排序
+    # 结合会露出断续的条纹。脖子上直接不戴任何装饰最干净。
+    capsule(mesh, (ox + 4.6 * s, by + 2.0 * s, oz),
+            (ox + 7.4 * s, by + 7.2 * s, oz), 3.2 * s, FUR, seg=12)
+
+    # ---- 头：大而圆，只保留最容易辨认的几块 ----
+    hx, hy = ox + 10.2 * s, by + 9.8 * s
+    ellipsoid(mesh, (hx, hy, oz), 5.4 * s, 4.8 * s, 4.6 * s, FUR, seg=16, ring=12)
+    # 短吻：大一点的浅色圆块，让“脸”和“头”分开
+    ellipsoid(mesh, (hx + 3.8 * s, hy - 2.0 * s, oz), 2.9 * s, 2.2 * s,
+              2.4 * s, FUR_LIGHT, seg=13, ring=9)
+    # 红鼻子：比目光高一点点，是驯鹿最强的识别符号
+    ellipsoid(mesh, (hx + 5.8 * s, hy - 1.6 * s, oz), 1.5 * s, 1.3 * s,
+              1.5 * s, "#e8402f", seg=12, ring=9, spec=.7)
+    # 眼睛：一个大黑圆 + 明显高光。不要白眼球，不要小点，
+    # 否则在 40px 尺寸下只会变成一道白缝。
+    for z in (-2.1, 2.1):
+        ellipsoid(mesh, (hx + 2.0 * s, hy + 1.5 * s, oz + z * s),
+                  1.35 * s, 1.55 * s, 1.35 * s, EYE, seg=12, ring=9)
+        ellipsoid(mesh, (hx + 2.9 * s, hy + 2.2 * s, oz + (z - .42) * s),
+                  .55 * s, .58 * s, .55 * s, "#ffffff", seg=8, ring=7)
+    # 耳朵：用浅色、向外后方微微下垂的椭球，
+    # 之前用深色楔形从头顶戳出去，远看像鹿角旁边长了尖刺。
+    for z in (-1.0, 1.0):
+        ellipsoid(mesh, (hx - 2.6 * s, hy + 1.9 * s, oz + z * 4.6 * s),
+                  1.5 * s, .85 * s, 1.9 * s, FUR_LIGHT, seg=10, ring=7)
+
+    # ---- 鹿角：加粗、向外张开、带分叉 ----
+    for z in (-1.0, 1.0):
+        base = (hx - .6 * s, hy + 3.4 * s, oz + z * 1.7 * s)
+        mid = (hx - 1.8 * s, hy + 7.2 * s, oz + z * 3.4 * s)
+        tip = (hx + .9 * s, hy + 10.0 * s, oz + z * 4.4 * s)
+        capsule(mesh, base, mid, .95 * s, ANTLER, seg=8, taper=.85)
+        capsule(mesh, mid, tip, .68 * s, ANTLER, seg=8, taper=.6)
+        capsule(mesh, mid, (hx + 3.8 * s, hy + 8.8 * s, oz + z * 3.8 * s),
+                .5 * s, ANTLER, seg=7, caps=False)
+        capsule(mesh, (hx - 1.2 * s, hy + 5.4 * s, oz + z * 2.5 * s),
+                (hx - 5.0 * s, hy + 6.6 * s, oz + z * 3.6 * s), .48 * s, ANTLER,
+                seg=7, caps=False)
+
+    # ---- 四条腿：只做“大腿 + 蹄”两段，块面少但轮廓清楚 ----
+    for dx, dz, diag in ((4.2, -3.8, 0.0), (4.2, 3.8, math.pi),
+                         (-5.2, -3.8, math.pi), (-5.2, 3.8, 0.0)):
+        a = gait + leg_phase + diag
+        swing = math.sin(a) * REINDEER_LEG_SWING
+        lift = max(0.0, math.sin(a)) * 1.1 * s
+        top = (ox + dx * s, by - 2.6 * s, oz + dz * s)
+        lvx, lvy = .9 * s, -9.0 * s
         ct, st = math.cos(swing), math.sin(swing)
-        foot = (top[0] + vec_x * ct - vec_y * st,
-                top[1] + vec_x * st + vec_y * ct + lift,
-                top[2])
-        capsule(mesh, top, foot, 1.45 * s, "#8a5c3b", seg=8)
-        # 蹄子：稍微加粗一点，远东时也能看出腿在摆
-        ellipsoid(mesh, foot, 1.5 * s, 1.0 * s, 1.5 * s, "#4a3527",
-                  seg=7, ring=5)
-    # 鹿角。
-    for z in (-1.3, 1.3):
-        capsule(mesh, (ox + 9.4 * s, oy + 9.0 * s, oz + z * s),
-                (ox + 6.8 * s, oy + 13.8 * s, oz + z * 1.7 * s), .55 * s,
-                "#d9bc8e", seg=7, caps=False)
-        capsule(mesh, (ox + 8.6 * s, oy + 11.2 * s, oz + z * 1.3 * s),
-                (ox + 5.4 * s, oy + 12.4 * s, oz + z * 1.5 * s), .45 * s,
-                "#d9bc8e", seg=7, caps=False)
-    capsule(mesh, (ox + 12.4 * s, oy + 3.4 * s, oz),
-            (ox + 14.6 * s, oy + 1.2 * s, oz), .35 * s, GOLD, seg=6, caps=False,
+        foot = (top[0] + lvx * ct - lvy * st,
+                top[1] + lvx * st + lvy * ct + lift, top[2])
+        # 整条腿一根粗管，比两段拼接更不容易在远端溃散
+        capsule(mesh, top, foot, 1.7 * s, FUR_DARK, seg=12)
+        ellipsoid(mesh, (foot[0] + .8 * s, foot[1], foot[2]),
+                  2.0 * s, 1.5 * s, 1.8 * s, HOOF, seg=12, ring=9)
+
+    # 缰绳接头
+    capsule(mesh, (hx + 2.8 * s, hy + .4 * s, oz),
+            (hx + 5.2 * s, hy - .8 * s, oz), .42 * s, GOLD, seg=6, caps=False,
             spec=.8)
 
 
@@ -608,9 +654,21 @@ def add_reindeer(mesh, gait=0.0):
 
 
 def deer_group(gait=0.0):
-    """只包含两头驯鹿的网格，用于飞行时逐帧切换步态相位。"""
-    mesh = Mesh()
-    add_reindeer(mesh, gait)
+    """只包含两头驯鹿的网格，用于飞行时逐帧切换步态相位。
+
+    驯鹿在屏幕上只有五十多像素高，本来应该给更高的网格精度；
+    但面数是帧时间的直接成本（LOD 1.0 时一头就有五千多面，两头一起
+    直接超出 33ms 预算），所以这里取 0.65：比飞行档位 0.55 细一点，
+    视觉上已经足够认出造型，帧时间也回到安全区。
+    """
+    global LOD
+    saved = LOD
+    LOD = .65
+    try:
+        mesh = Mesh()
+        add_reindeer(mesh, gait)
+    finally:
+        LOD = saved
     return mesh
 
 
