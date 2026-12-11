@@ -74,6 +74,11 @@ WAVE_RAISE = 1.0
 SWING_STEPS = 13           # 奇数，保证包含正中位置
 SWING_RAD = .62            # 前臂摆动的半角（约 35°）
 SWING_SPEED = .0062        # 摆动角速度（周期约 1 秒，比原来自然）
+# 驯鹿奔跑：步幅、速度、以及预先构建多少个相位变体。
+# 每一档只是一组小网格，缓存成本很低；不能逐帧建。
+REINDEER_LEG_SWING = .68   # 大腿前后摆动的半角（约 39°），太小看不出在跑
+GAIT_STEPS = 16            # 一个完整步态周期分成 16 档（33ms 下约每 1.5 帧换一档，看不出版顿）
+GAIT_SPEED = .0135         # 步频（相位/毫秒），与四腿快步相匹配
 # 站立圣诞老人手持礼物袋的局部坐标（袋身中心）与命中框尺寸。
 # 命中框不再靠手工偏移，而是把这个点投影到屏幕后再套框，
 # 否则换个朝向就会出现“点的地方没有礼物袋”。
@@ -513,9 +518,16 @@ def build_santa_seated(mesh, head_turn=HEAD_TURN_VIEWER):
     mesh.merge(head)
 
 
-def build_reindeer(mesh, ox, oy, oz, size):
-    """一头驯鹿，朝 +x（车头方向）。"""
+def build_reindeer(mesh, ox, oy, oz, size, gait=0.0, leg_phase=0.0):
+    """一头驯鹿，朝 +x（车头方向）。
+
+    gait 为奔跑相位（弧度）；0 时四腿静止，就是站立的姿势。
+    对角步：左前与右后同相，右前与左后反相，读起来像小跑。
+    """
     s = size
+    # 身体轻微起伏，让奔跑不只是腿部动作
+    bob = math.sin(gait * 2.0) * .55 * s
+    oy += bob
     ellipsoid(mesh, (ox, oy, oz), 8.4 * s, 5.0 * s, 4.4 * s, "#9b6942",
               seg=12, ring=8)
     neck = (ox + 6.8 * s, oy + 4.6 * s, oz)
@@ -528,11 +540,25 @@ def build_reindeer(mesh, ox, oy, oz, size):
     for z in (-1.7, 1.7):
         ellipsoid(mesh, (ox + 11.2 * s, oy + 7.8 * s, oz + z * s), .78 * s,
                   .78 * s, .78 * s, EYE, seg=8, ring=6)
-    for dx, dz in ((4.6, -3.2), (4.6, 3.2), (-5.2, -3.2), (-5.2, 3.2)):
+    # 四条腿：绕大腿根前后摆动，并给抬腿相位加上一点离地高度。
+    # 对角线上的两条腿同相（小跑），比四条腿同步更像真的在跑。
+    for dx, dz, diag in ((4.6, -3.2, 0.0), (4.6, 3.2, math.pi),
+                         (-5.2, -3.2, math.pi), (-5.2, 3.2, 0.0)):
+        swing = math.sin(gait + leg_phase + diag) * REINDEER_LEG_SWING
+        lift = max(0.0, math.sin(gait + leg_phase + diag)) * .9 * s
         top = (ox + dx * s, oy - 1.8 * s, oz + dz * s)
-        foot = (ox + (dx + (1.3 if dx > 0 else -1.3)) * s, oy - 8.6 * s,
-                oz + dz * s)
+        # 腿长向量在“平静站立”时的指向
+        vec_x = (1.3 if dx > 0 else -1.3) * s
+        vec_y = -6.8 * s
+        # 在 x-y 平面内旋转 swing 弧度
+        ct, st = math.cos(swing), math.sin(swing)
+        foot = (top[0] + vec_x * ct - vec_y * st,
+                top[1] + vec_x * st + vec_y * ct + lift,
+                top[2])
         capsule(mesh, top, foot, 1.45 * s, "#8a5c3b", seg=8)
+        # 蹄子：稍微加粗一点，远东时也能看出腿在摆
+        ellipsoid(mesh, foot, 1.5 * s, 1.0 * s, 1.5 * s, "#4a3527",
+                  seg=7, ring=5)
     # 鹿角。
     for z in (-1.3, 1.3):
         capsule(mesh, (ox + 9.4 * s, oy + 9.0 * s, oz + z * s),
@@ -546,11 +572,14 @@ def build_reindeer(mesh, ox, oy, oz, size):
             spec=.8)
 
 
-def build_rig(seated=True, head_turn=HEAD_TURN_VIEWER, lod=None):
-    """整台雪橇：滑板 + 船体 + 圣诞老人 + 两头驯鹿。
+def build_rig(seated=True, head_turn=HEAD_TURN_VIEWER, lod=None, with_deer=True,
+              gait=0.0):
+    """整台雪橇：滑板 + 船体 + 圣诞老人 + （可选）两头驯鹿。
 
     head_turn 控制坐姿老人的头朝向：看镜头或看行进方向；
-    lod 不传时按飞行档位取粗网格。
+    lod 不传时按飞行档位取粗网格；
+    with_deer=False 时只建车与人，驯鹿由 deer_group() 单独渲染，
+    这样腿的步态可以独立于雪橇本身切换，不必为每个步态重建整只雪橇。
     """
     global LOD
     saved = LOD
@@ -565,10 +594,23 @@ def build_rig(seated=True, head_turn=HEAD_TURN_VIEWER, lod=None):
         build_sleigh_body(mesh)
         if seated:
             build_santa_seated(mesh, head_turn)
-        build_reindeer(mesh, 31.0, 1.0, 0.0, .78)
-        build_reindeer(mesh, 46.0, -1.0, 0.0, .70)
+        if with_deer:
+            add_reindeer(mesh, gait)
     finally:
         LOD = saved
+    return mesh
+
+
+def add_reindeer(mesh, gait=0.0):
+    """把两头驯鹿叠加到同一个网格里（地面静止图用）。"""
+    build_reindeer(mesh, 31.0, 1.0, 0.0, .78, gait)
+    build_reindeer(mesh, 46.0, -1.0, 0.0, .70, gait, leg_phase=2.1)
+
+
+def deer_group(gait=0.0):
+    """只包含两头驯鹿的网格，用于飞行时逐帧切换步态相位。"""
+    mesh = Mesh()
+    add_reindeer(mesh, gait)
     return mesh
 
 
@@ -868,10 +910,18 @@ class ChristmasWidget(QWidget):
         #   停车图（rig）—— 回头看镜头，有交流感，给静止画面用高一点的精度；
         #   飞行图（rig_head）—— 头朝行进方向，按过渡档位预先建好，
         #                     否则飞行时他会长得像在盯着观众。
+        # 停车图与空车图：包含静止的驯鹿（地面不动，腿就该站着）。
         self.rig = build_rig(True, HEAD_TURN_VIEWER, lod=.72)
         self.rig_empty = build_rig(False)
-        self.rig_head = [build_rig(True, head_turn_at(i / (HEAD_TURN_STEPS - 1)))
+        # 飞行/离场图：不包含驯鹿，因为腿要逐帧换步态，
+        # 不可能为每个步态重建整只雪橇。
+        self.rig_head = [build_rig(True, head_turn_at(i / (HEAD_TURN_STEPS - 1)),
+                                   with_deer=False)
                          for i in range(HEAD_TURN_STEPS)]
+        self.rig_fly = build_rig(True, HEAD_TURN_FORWARD, with_deer=False)
+        # 驯鹿按步态相位预建：一个周期 GAIT_STEPS 档。
+        self.deer_gait = [deer_group(g * math.tau / GAIT_STEPS)
+                          for g in range(GAIT_STEPS)]
         self.gift_mesh = build_gift()
         self.renderer = Renderer()
         # 地面阶段雪橇是静止的，按“有/无圣诞老人”各预渲染一张。
@@ -1047,15 +1097,35 @@ class ChristmasWidget(QWidget):
         # 飞行：路面在正前方，眼睛必须看行进方向。
         return self.rig_head[-1]
 
+    def gait_index(self):
+        """当前奔跑步态档位。雪橇静止时返回 None（腿应当站着）。"""
+        if self.departure_started is not None:
+            # 离场：从起飞瞬间开始算，边飞边跑
+            moving_ms = max(0.0, self.time - self.departure_started)
+        elif self.scene_phase() == "flight":
+            moving_ms = self.flight
+        else:
+            return None
+        phase = moving_ms * GAIT_SPEED
+        return int(phase / math.tau * GAIT_STEPS) % GAIT_STEPS
+
     def draw_rig(self, painter, placement=None, seated=None):
         if placement is None:
             placement = self.rig_placement()
         if seated is None:
             seated = self.santa_seated()
         x3, y3, z3, yaw, pitch, roll, scale, opacity = placement
-        mesh = self.rig_mesh(seated, self.scene_phase())
-        self.renderer.draw(painter, mesh, TREE_X + x3, (TREE_Y - 7) - y3,
-                           scale, yaw, pitch, roll, opacity)
+        phase = self.scene_phase()
+        mesh = self.rig_mesh(seated, phase)
+        sx, sy = TREE_X + x3, (TREE_Y - 7) - y3
+        self.renderer.draw(painter, mesh, sx, sy, scale, yaw, pitch, roll,
+                           opacity)
+        # 驯鹿单独画：它们在大幅运动，腿必须换步态。
+        # 只在会长腿的相位里画，否则会与停车图里的静止驯鹿重叠。
+        gait = self.gait_index()
+        if gait is not None:
+            self.renderer.draw(painter, self.deer_gait[gait], sx, sy, scale,
+                               yaw, pitch, roll, opacity)
 
     def santa_seated(self, phase=None):
         """下车后雪橇必须真的空着：只有飞行、上车和离场时 Santa 才在座上。"""
